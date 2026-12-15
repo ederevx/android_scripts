@@ -25,7 +25,6 @@ fi
 WITH_GMS=false
 build_device=dumpling
 build_type=user
-build_number=bp1a
 
 #
 # Build functions
@@ -42,15 +41,14 @@ define_gapps() {
 crdroid_build() {
     local target_device=$1
 
-    cleanup_out $target_device
     decho "Building Crdroid: $target_device - $build_type WITH_GMS=$WITH_GMS"
 
     cleanup_path
     source build/envsetup.sh
     export WITH_GMS
-    lunch lineage_$target_device-$build_number-$build_type
+    breakfast $target_device $build_type || { decho "No such breakfast target: $target_device $build_type"; restore_path; return 1; }
     m installclean
-    brunch lineage_$target_device-$build_number-$build_type -j$(nproc --all)
+    mka bacon -j$(nproc --all) || { decho "crDroid build failed: $target_device"; restore_path; return 1; }
     restore_path
 
     define_gapps
