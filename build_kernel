@@ -54,7 +54,7 @@ define_x-ft() {
     subarch=$arch
     lwimg="Image.gz-dtb"
 
-    clang_path="$CLANG_DIR/clang-r530567/bin"
+    clang_path="$CLANG_DIR/clang-r596125/bin"
     gcc_path="${GCC_DIR}64/bin:${GCC_DIR}32/bin"
     cc_path="$clang_path:$cc_path"
 
@@ -90,7 +90,7 @@ define_msm8998-4-19() {
     subarch=$arch
     lwimg="Image.gz-dtb"
 
-    clang_path="$CLANG_DIR/clang-r530567/bin"
+    clang_path="$CLANG_DIR/clang-r596125/bin"
     gcc_path="${GCC_DIR}64/bin:${GCC_DIR}32/bin"
     cc_path="$clang_path:$cc_path"
 
