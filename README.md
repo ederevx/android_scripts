@@ -21,7 +21,7 @@ Common Options:
 - `-a`: Build all known types for all defined devices in the `devices_list` exported by `setup_env`.
 - `-d $device`: Define for what device the source is to be built.
 - `-t $type`: Build either `user`, `userdebug`, or `eng` build type.
-- `-g`: Build with `WITH_GMS=true` or its equivalent.
+- `-g`: Enable Google apps on supported ROMs. LineageOS is vanilla-only.
 
 ## build_twrp script
 Description: Build a TWRP recovery image.
