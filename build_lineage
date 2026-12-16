@@ -26,35 +26,46 @@ build_device=dumpling
 build_type=user
 build_number=cp2a
 image_target=
+WITH_GMS=false
 
 #
 # Build functions
 #
 
+define_gapps() {
+    if [[ $WITH_GMS == "true" ]]; then
+        gapps=y
+    else
+        gapps=n
+    fi
+}
+
 lineage_build() {
     local target_device=$1
+    export WITH_GMS
 
     if [[ -n $image_target ]]; then
         decho "Building Lineage $image_target: $target_device - $build_type"
 
         cleanup_path
-        source build/envsetup.sh
-        lunch lineage_$target_device-$build_number-$build_type
-        mka $image_target -j$(nproc --all)
+        source build/envsetup.sh || { restore_path; return 1; }
+        lunch lineage_$target_device-$build_number-$build_type || { restore_path; return 1; }
+        mka $image_target -j$(nproc --all) || { restore_path; return 1; }
         restore_path
         return
     fi
 
-    decho "Building Lineage: $target_device - $build_type"
+    decho "Building Lineage: $target_device - $build_type WITH_GMS=$WITH_GMS"
 
     cleanup_path
-    source build/envsetup.sh
-    lunch lineage_$target_device-$build_number-$build_type
-    m installclean
-    lunch lineage_$target_device-$build_number-$build_type
-    mka bacon -j$(nproc --all)
+    source build/envsetup.sh || { restore_path; return 1; }
+    lunch lineage_$target_device-$build_number-$build_type || { restore_path; return 1; }
+    m installclean || { restore_path; return 1; }
+    lunch lineage_$target_device-$build_number-$build_type || { restore_path; return 1; }
+    mka bacon -j$(nproc --all) || { restore_path; return 1; }
     restore_path
 
+    define_gapps
     rom_copy_and_clean "lineage" $target_device $build_type
 }
 
@@ -78,6 +89,9 @@ param_func() {
             ;;
             -a|--all)
                 build_all=y
+            ;;
+            -g|--google)
+                WITH_GMS=true
             ;;
             -r|--release)
                 if check_valid "$2"; then
@@ -104,11 +118,11 @@ param_func "$@"
 
 if [[ $build_all == "y" ]]; then
     for device in ${devices_list[@]}; do
-        lineage_build $device
+        lineage_build "$device" || exit_timestamp "$?"
     done
     exit_timestamp 0
 fi
 
-lineage_build $build_device
+lineage_build "$build_device"
 
-exit_timestamp 0
+exit_timestamp "$?"
