@@ -193,7 +193,7 @@ repo_init() {
     # Clone kernel dependencies
     git clone git@github.com:ederevx/kernel_zip.git \
         ~/kernel/zip
-    git clone --depth 1 -b android-15.0.0_r6 --single-branch https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
+    git clone --depth 1 -b android-17.0.0_r1 --single-branch https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
         ~/kernel/toolchain/clang
 
     # Clone website
