@@ -26,23 +26,15 @@ build_device=dumpling
 build_type=user
 build_number=cp2a
 image_target=
-WITH_GMS=false
+unset WITH_GMS
 
 #
 # Build functions
 #
 
-define_gapps() {
-    if [[ $WITH_GMS == "true" ]]; then
-        gapps=y
-    else
-        gapps=n
-    fi
-}
-
 lineage_build() {
     local target_device=$1
-    export WITH_GMS
+    local gapps=n
 
     if [[ -n $image_target ]]; then
         decho "Building Lineage $image_target: $target_device - $build_type"
@@ -55,7 +47,7 @@ lineage_build() {
         return
     fi
 
-    decho "Building Lineage: $target_device - $build_type WITH_GMS=$WITH_GMS"
+    decho "Building Lineage: $target_device - $build_type"
 
     cleanup_path
     source build/envsetup.sh || { restore_path; return 1; }
@@ -65,7 +57,6 @@ lineage_build() {
     mka bacon -j$(nproc --all) || { restore_path; return 1; }
     restore_path
 
-    define_gapps
     rom_copy_and_clean "lineage" $target_device $build_type
 }
 
@@ -91,7 +82,8 @@ param_func() {
                 build_all=y
             ;;
             -g|--google)
-                WITH_GMS=true
+                decho "LineageOS builds are vanilla-only."
+                exit_timestamp 1
             ;;
             -r|--release)
                 if check_valid "$2"; then
