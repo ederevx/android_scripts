@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2024 Edrick Sinsuan
 # SPDX-License-Identifier: Apache-2.0
 
-script_dir=$(dirname $0)
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 1
 if ! check_file "$script_dir/setup_env"; then
     decho "setup_env must be present in $script_dir!"
     exit_timestamp 1
@@ -22,7 +22,8 @@ if [[ -z $(echo $ROM_DIR | grep -i $ROM_NAME | grep -vi "${ROM_NAME}/") ]]; then
 fi
 
 # Default properties
-WITH_GMS=false
+with_official_gapps=n
+build_all=n
 build_device=dumpling
 build_type=user
 
@@ -30,44 +31,172 @@ build_type=user
 # Build functions
 #
 
-define_gapps() {
-    if [[ $WITH_GMS == "true" ]]; then
-        gapps=y
+prepare_crdroid_gapps() (
+    local pin="$script_dir/crdroid-gapps.sha256"
+    local dest="$SHARED_ROMS_DIR/gapps"
+    local digest name extra url tmp
+
+    [[ -r "$pin" ]] || return 1
+    [[ $(awk 'END { print NR }' "$pin") == 1 ]] || return 1
+
+    read -r digest name extra < "$pin" || return 1
+
+    [[ "$digest" =~ ^[[:xdigit:]]{64}$ ]] || return 1
+    [[ -z "$extra" ]] || return 1
+    [[ "$name" =~ ^NikGapps-crdroid-official-arm64-17-[0-9]{8}\.zip$ ]] ||
+        return 1
+
+    mkdir -p -- "$dest" || return 1
+
+    if [[ -e "$dest/$name" ]]; then
+        (
+            cd -- "$dest" &&
+            sha256sum --check --strict "$pin"
+        ) || {
+            decho "Existing official GApps package failed verification."
+            return 1
+        }
     else
-        gapps=n
+        tmp=$(mktemp "$dest/.nikgapps.XXXXXXXX") || return 1
+        trap 'rm -f -- "$tmp"' EXIT
+
+        url="https://sourceforge.net/projects/crdroid/files/gapps/$name/download"
+
+        curl --fail --location --retry 3 \
+            --proto '=https' --proto-redir '=https' \
+            --output "$tmp" "$url" || return 1
+
+        printf '%s  %s\n' "$digest" "$tmp" |
+            sha256sum --check --strict - || return 1
+
+        chmod 0644 "$tmp" || return 1
+        mv -T -- "$tmp" "$dest/$name" || return 1
     fi
-}
+
+    install -m 0644 -- "$pin" "$dest/$name.sha256sum" ||
+        return 1
+
+    (
+        cd -- "$dest" &&
+        sha256sum --check --strict "$name.sha256sum"
+    )
+)
+
+publish_crdroid_zip() (
+    local source=$1
+    local destination=$2
+    local name=${source##*/}
+    local stage
+
+    mkdir -p -- "$destination" || return 1
+    stage=$(mktemp -d "$destination/.publish.XXXXXXXX") ||
+        return 1
+    trap 'rm -rf -- "$stage"' EXIT
+
+    cp -- "$source" "$stage/$name" || return 1
+    cmp -s -- "$source" "$stage/$name" || return 1
+
+    (
+        cd -- "$stage" &&
+        sha256sum -- "$name" > "$name.sha256sum" &&
+        sha256sum --check --strict "$name.sha256sum"
+    ) || return 1
+
+    mv -T -- "$stage/$name" "$destination/$name" ||
+        return 1
+
+    mv -T -- "$stage/$name.sha256sum" \
+        "$destination/$name.sha256sum" || return 1
+
+    (
+        cd -- "$destination" &&
+        sha256sum --check --strict "$name.sha256sum"
+    )
+)
+
+write_crdroid_gapps_readme() (
+    local destination="$SHARED_ROMS_DIR/gapps/separate"
+
+    mkdir -p -- "$destination" || return 1
+    cat > "$destination/README.txt" <<'EOF'
+These crDroid ROM builds are vanilla: they do not include Google apps.
+
+The official crDroid GApps package is the companion zip in the parent
+directory. Sideload the ROM, return to recovery as needed, then sideload
+the official package before first boot. Reinstall it after ROM updates.
+
+Older ROMs directly under gapps/ may already contain Google apps.
+EOF
+)
+
+publish_crdroid() (
+    local device=$1
+    local output="$ROM_DIR/$ROM_PRODUCT_DIR/$device"
+    local source
+    local -a packages
+
+    shopt -s nullglob
+    packages=("$output"/crDroid*-"$device"-*.zip)
+
+    if (( ${#packages[@]} != 1 )); then
+        decho "Expected exactly one crDroid ZIP for $device."
+        return 1
+    fi
+
+    source=${packages[0]}
+
+    publish_crdroid_zip "$source" "$SHARED_ROMS_DIR" ||
+        return 1
+
+    if [[ "$with_official_gapps" == y ]]; then
+        publish_crdroid_zip "$source" \
+            "$SHARED_ROMS_DIR/gapps/separate" || return 1
+        write_crdroid_gapps_readme || return 1
+    fi
+
+    rm -f -- "$source" "$source.sha256sum" || return 1
+)
 
 crdroid_build() {
     local target_device=$1
+    local output="$ROM_DIR/$ROM_PRODUCT_DIR/$target_device"
 
-    decho "Building Crdroid: $target_device - $build_type WITH_GMS=$WITH_GMS"
+    if compgen -G "$output/crDroid*-$target_device-*.zip" >/dev/null; then
+        decho "Existing crDroid ZIP found for $target_device; remove it before building."
+        return 1
+    fi
+
+    decho "Building vanilla crDroid: $target_device - $build_type"
 
     cleanup_path
-    source build/envsetup.sh || { restore_path; return 1; }
-    export WITH_GMS
-    breakfast $target_device $build_type || { decho "No such breakfast target: $target_device $build_type"; restore_path; return 1; }
-    m installclean || { restore_path; return 1; }
-    mka bacon -j$(nproc --all) || { decho "crDroid build failed: $target_device"; restore_path; return 1; }
+    source build/envsetup.sh || {
+        restore_path
+        return 1
+    }
+
+    export WITH_GMS=false
+    unset GAPPS_PATH WITHOUT_RESERVED_SIZE
+
+    breakfast "$target_device" "$build_type" || {
+        decho "No such breakfast target: $target_device $build_type"
+        restore_path
+        return 1
+    }
+
+    m installclean || {
+        restore_path
+        return 1
+    }
+
+    mka bacon -j"$(nproc --all)" || {
+        decho "crDroid build failed: $target_device"
+        restore_path
+        return 1
+    }
+
     restore_path
 
-    define_gapps
-    rom_copy_and_clean "crDroid" $target_device $build_type
-}
-
-crdroid_build_gms() {
-    WITH_GMS=true
-    crdroid_build "$@"
-}
-
-crdroid_build_vanilla() {
-    WITH_GMS=false
-    crdroid_build "$@"
-}
-
-crdroid_build_both() {
-    crdroid_build_gms "$@" || return $?
-    crdroid_build_vanilla "$@"
+    publish_crdroid "$target_device"
 }
 
 param_func() {
@@ -89,10 +218,11 @@ param_func() {
                 fi
             ;;
             -g|--google)
-                WITH_GMS=true
+                with_official_gapps=y
             ;;
             -a|--all)
                 build_all=y
+                with_official_gapps=y
             ;;
             -s|--sign)
                 keysdir="$ROM_DIR/vendor/lineage-priv/keys/"
@@ -113,9 +243,16 @@ param_func() {
 
 param_func "$@"
 
-if [[ $build_all == "y" ]]; then
-    for device in ${devices_list[@]}; do
-        crdroid_build_both "$device" || exit_timestamp "$?"
+if [[ "$with_official_gapps" == y ]]; then
+    prepare_crdroid_gapps || {
+        decho "Official crDroid GApps preparation failed."
+        exit_timestamp 1
+    }
+fi
+
+if [[ "$build_all" == y ]]; then
+    for device in "${devices_list[@]}"; do
+        crdroid_build "$device" || exit_timestamp "$?"
     done
     exit_timestamp 0
 fi
