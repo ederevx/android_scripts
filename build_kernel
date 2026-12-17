@@ -8,7 +8,7 @@ if [[ ! -f "$script_dir/setup_env" ]]; then
     echo "setup_env must be present in $script_dir!" >&2
     exit 1
 fi
-source "$script_dir/setup_env"
+source "$script_dir/setup_env" || exit 1
 
 # Kernel directories
 readonly KERNEL_PARENT_DIR=$HOME/kernel
@@ -141,22 +141,14 @@ define_srcn() {
 #
 
 define_log() {
-    create_dir "$LOG_DIR"
-
-    if ! check_file "$log"; then
-        touch "$LOG_DIR/$kname.log"
-    else
-        echo "" > $log
-    fi
-
-    decho "Build start: $date_full" >> $log
-    log="$LOG_DIR/$kname.log"
+    mkdir -p "$LOG_DIR" || return 1
+    decho "Build start: $date_full" > "$log" || return 1
     {
         border
         echo "Last Commit:"
         echo $(git -C $srcn_dir log -1 --pretty=%B)
         border
-    } >> $log
+    } >> "$log" || return 1
 }
 
 define_kname() {
@@ -198,10 +190,10 @@ define_env() {
     border
     if [[ $src_brnch != "" ]]; then
         echo "Checking out to branch:"
-        git checkout $src_brnch
+        git checkout "$src_brnch" || exit_timestamp 1
     else
         echo "Using current branch:"
-        src_brnch="$(git rev-parse --abbrev-ref HEAD)"
+        src_brnch="$(git rev-parse --abbrev-ref HEAD)" || exit_timestamp 1
     fi
     echo $src_brnch
     border
@@ -223,7 +215,7 @@ define_env() {
         echo "Configure only, no builds will be made..."
     else
         log=$LOG_DIR/$kname.log
-        define_log
+        define_log || exit_timestamp "$?"
     fi
 
     if [[ $use_clang == "y" ]]; then
@@ -271,13 +263,13 @@ define_env() {
             "
     fi
 
-    decho "Make variables: $mkp" >> $log
+    decho "Make variables: $mkp" >> $log || return 1
 }
 
 build_func() {
-    cd $srcn_dir
+    cd "$srcn_dir" || exit_timestamp 1
 
-    define_env
+    define_env || exit_timestamp "$?"
 
     if create_dir "$out"; then
         # A guarded tree can refuse clean and mrproper; a refused clean is not
@@ -289,19 +281,19 @@ build_func() {
     fi
 
     if [[ $configure == "y" ]]; then
-        time make_cmd $dc menuconfig
+        time make_cmd $dc menuconfig || exit_timestamp 1
         if [[ $srcn == "wsl2-kernel" ]]; then
             dc=$dcf
         fi
         # Save the base defconfig only, the fragments are hand-maintained
         dc=${dc%% *}
-        time make_cmd $dc savedefconfig
-        cp -v $out/defconfig $srcn_dir/$af/$dc
+        time make_cmd $dc savedefconfig || exit_timestamp 1
+        cp -v "$out/defconfig" "$srcn_dir/$af/$dc" || exit_timestamp 1
         decho "Copied defconfig to $dc"
         exit_timestamp 0
     fi
 
-    time make_cmd $dc
+    time make_cmd $dc || exit_timestamp 1
 
     if [[ $srcn == "wsl2-kernel" ]]; then
         return
@@ -313,21 +305,21 @@ build_func() {
         exit_timestamp 0
     fi
 
-    time make_cmd
+    time make_cmd || exit_timestamp 1
 
     if [[ $lwimg == "Image.gz-dtb" ]]; then
-        time make_cmd $lwimg
+        time make_cmd "$lwimg" || exit_timestamp 1
     fi
 }
 
 export_img_wsl2() {
     decho "Copying $bti/$lwimg to $C_USER_DIR/WSL"
-    cp $bti/$lwimg $WSLKDIRL/$kname_s 
+    cp "$bti/$lwimg" "$WSLKDIRL/$kname_s" || return 1
 
     decho "Updating kernel in .wslconfig"
-    sed -i '/kernel=/d' $C_USER_DIR/.wslconfig
-    echo "kernel=$WSLKDIRW$kname_s" >> $C_USER_DIR/.wslconfig
-    cat $C_USER_DIR/.wslconfig
+    sed -i '/kernel=/d' "$C_USER_DIR/.wslconfig" || return 1
+    echo "kernel=$WSLKDIRW$kname_s" >> "$C_USER_DIR/.wslconfig" || return 1
+    cat "$C_USER_DIR/.wslconfig"
 }
 
 export_img_zip() {
@@ -336,61 +328,52 @@ export_img_zip() {
         exit_timestamp 1
     fi
 
-    create_dir $TARGET_DIR
+    mkdir -p "$TARGET_DIR" || return 1
 
-    mv -f $bti/$lwimg $ZIP_DIR
-    touch version
+    mv -f "$bti/$lwimg" "$ZIP_DIR" || return 1
+    touch version || return 1
 
     {
         echo "Kernel: $srcn by $userhost"
         echo "Build code: $src_brnch-$brnch_ver-$ver"
         echo "Date: $date_full"
         echo "Hash: $khash"
-    } >> version
+    } >> version || return 1
 
-    zip_image $TARGET_DIR/$kname
-    create_dir $SHARED_ROOT_DIR/builds
-    cp $TARGET_DIR/$kname.zip $SHARED_ROOT_DIR/builds/
+    zip_image "$TARGET_DIR/$kname" || return 1
+    mkdir -p "$SHARED_ROOT_DIR/builds" || return 1
+    cp "$TARGET_DIR/$kname.zip" "$SHARED_ROOT_DIR/builds/" || return 1
 
-    rm -f $lwimg
-    rm -f version
+    rm -f "$lwimg" version
 }
 
 export_img() {
     if [[ $srcn == "wsl2-kernel" ]]; then
         export_img_wsl2
-        return 0
+    else
+        export_img_zip
     fi
-
-    # Set kernel zipping as default
-    export_img_zip
-    return 0
 }
 
 update_twrp_kernel() {
     if [[ $lwimg != "Image.gz-dtb" ]]; then
         decho "twrp_update is only supported for Image.gz-dtb builds, skipping."
-        return 1
+        return 0
     fi
 
     if ! check_dir "$TWRP_DEVICE_DIR/prebuilt"; then
         decho "Can't find $TWRP_DEVICE_DIR/prebuilt, skipping twrp update."
-        return 1
+        return 0
     fi
 
     decho "Copying $bti/$lwimg to $TWRP_DEVICE_DIR/prebuilt/$lwimg"
-    cp -f "$bti/$lwimg" "$TWRP_DEVICE_DIR/prebuilt/$lwimg"
+    cp -f "$bti/$lwimg" "$TWRP_DEVICE_DIR/prebuilt/$lwimg" || return 1
 
-    local curr_dir=$(pwd)
-    if ! cd "$TWRP_DIR"; then
-        decho "Can't find $TWRP_DIR, skipping twrp build."
-        return 1
-    fi
-
-    decho "Building TWRP with the updated kernel..."
-    "$SCRIPTS_DIR/build_twrp"
-
-    cd "$curr_dir"
+    (
+        cd "$TWRP_DIR" || exit 1
+        decho "Building TWRP with the updated kernel..."
+        "$SCRIPTS_DIR/build_twrp"
+    )
 }
 
 main_func() {
@@ -399,22 +382,28 @@ main_func() {
         exit_timestamp 1
     fi
 
-    build_func
+    build_func || exit_timestamp "$?"
 
-    if check_file "$bti/$lwimg"; then
-        if [[ $twrp_update == "y" ]]; then
-            update_twrp_kernel
+    if ! check_file "$bti/$lwimg"; then
+        if [[ $log != "/dev/null" ]]; then
+            decho "$log"
+            cat "$log"
         fi
-        export_img
-        decho "Log file: $log"
-    elif [[ $log != "/dev/null" ]]; then
-        decho "$log"
-        cat $log
+        exit_timestamp 1
     fi
 
+    if [[ $twrp_update == "y" ]]; then
+        update_twrp_kernel || exit_timestamp "$?"
+    fi
+
+    export_img || exit_timestamp "$?"
+    decho "Log file: $log"
     decho "$build_str"
-    create_dir $SHARED_ROOT_DIR/logs
-    cp $log $SHARED_ROOT_DIR/logs/
+
+    if [[ $log != "/dev/null" ]]; then
+        mkdir -p "$SHARED_ROOT_DIR/logs" || exit_timestamp 1
+        cp "$log" "$SHARED_ROOT_DIR/logs/" || exit_timestamp 1
+    fi
 }
 
 param_func() {
@@ -496,16 +485,15 @@ srcn_dir=$SRC_DIR/$srcn
 
 if [[ $srcn == "x-ft" ]] && [[ $build_all == "y" ]]; then
     if [[ $test_build == "y" ]]; then
-        param_main_func -b testing
-        param_main_func -b testing -k
+        param_main_func -b testing || exit_timestamp "$?"
+        param_main_func -b testing -k || exit_timestamp "$?"
     else
-        param_main_func -b stable
-        param_main_func -b stable -k
+        param_main_func -b stable || exit_timestamp "$?"
+        param_main_func -b stable -k || exit_timestamp "$?"
     fi
 
     exit_timestamp 0
 fi
 
 main_func
-
-exit_timestamp 0
+exit_timestamp "$?"

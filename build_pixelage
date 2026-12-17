@@ -3,12 +3,12 @@
 # SPDX-FileCopyrightText: 2024 Edrick Sinsuan
 # SPDX-License-Identifier: Apache-2.0
 
-script_dir=$(dirname $0)
-if ! check_file "$script_dir/setup_env"; then
-    decho "setup_env must be present in $script_dir!"
-    exit_timestamp 1
+script_dir=$(dirname "$0")
+if [[ ! -f "$script_dir/setup_env" ]]; then
+    echo "setup_env must be present in $script_dir!" >&2
+    exit 1
 fi
-source $script_dir/setup_env
+source "$script_dir/setup_env" || exit 1
 
 build_init
 
@@ -38,11 +38,15 @@ pixelage_build() {
 
     cleanup_path
     export PIXELAGE_BUILD="$target_device"
-    source build/envsetup.sh
-    lunch pixelage_$target_device-$build_number-$build_type
-    m installclean
-    lunch pixelage_$target_device-$build_number-$build_type
-    mka bacon -j$(nproc --all)
+    source build/envsetup.sh || { restore_path; return 1; }
+    lunch pixelage_$target_device-$build_number-$build_type || { restore_path; return 1; }
+    m installclean || { restore_path; return 1; }
+    lunch pixelage_$target_device-$build_number-$build_type || { restore_path; return 1; }
+    mka bacon -j$(nproc --all) || {
+        decho "Pixelage build failed: $target_device"
+        restore_path
+        return 1
+    }
     restore_path
 
     rom_copy_and_clean "ProjectPixelage" $target_device $build_type
@@ -81,12 +85,11 @@ param_func() {
 param_func "$@"
 
 if [[ $build_all == "y" ]]; then
-    for device in ${devices_list[@]}; do
-        pixelage_build $device
+    for device in "${devices_list[@]}"; do
+        pixelage_build "$device" || exit_timestamp "$?"
     done
     exit_timestamp 0
 fi
 
-pixelage_build $build_device
-
-exit_timestamp 0
+pixelage_build "$build_device"
+exit_timestamp "$?"

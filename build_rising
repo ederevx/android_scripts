@@ -3,12 +3,12 @@
 # SPDX-FileCopyrightText: 2024 Edrick Sinsuan
 # SPDX-License-Identifier: Apache-2.0
 
-script_dir=$(dirname $0)
-if ! check_file "$script_dir/setup_env"; then
-    decho "setup_env must be present in $script_dir!"
-    exit_timestamp 1
+script_dir=$(dirname "$0")
+if [[ ! -f "$script_dir/setup_env" ]]; then
+    echo "setup_env must be present in $script_dir!" >&2
+    exit 1
 fi
-source $script_dir/setup_env
+source "$script_dir/setup_env" || exit 1
 
 build_init
 
@@ -37,12 +37,16 @@ rising_build() {
     decho "Building RisingOS: $target_device - $build_type WITH_GMS=$WITH_GMS"
 
     cleanup_path
-    source build/envsetup.sh
+    source build/envsetup.sh || { restore_path; return 1; }
     export WITH_GMS
-    riseup $target_device $build_type
-    m installclean
-    riseup $target_device $build_type
-    rise $build_cmd -j$(nproc --all)
+    riseup $target_device $build_type || { restore_path; return 1; }
+    m installclean || { restore_path; return 1; }
+    riseup $target_device $build_type || { restore_path; return 1; }
+    rise $build_cmd -j$(nproc --all) || {
+        decho "RisingOS build failed: $target_device"
+        restore_path
+        return 1
+    }
     restore_path
 
     rom_copy_and_clean "Rising" $target_device $build_type
@@ -59,7 +63,7 @@ rising_build_vanilla() {
 }
 
 rising_build_both() {
-    rising_build_gms "$@"
+    rising_build_gms "$@" || return $?
     rising_build_vanilla "$@"
 }
 
@@ -107,12 +111,11 @@ param_func() {
 param_func "$@"
 
 if [[ $build_all == "y" ]]; then
-    for device in ${devices_list[@]}; do
-        rising_build_both $device
+    for device in "${devices_list[@]}"; do
+        rising_build_both "$device" || exit_timestamp "$?"
     done
     exit_timestamp 0
 fi
 
-rising_build $build_device
-
-exit_timestamp 0
+rising_build "$build_device"
+exit_timestamp "$?"

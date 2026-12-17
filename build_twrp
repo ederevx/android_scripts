@@ -8,7 +8,7 @@ if [[ ! -f "$script_dir/setup_env" ]]; then
     echo "setup_env must be present in $script_dir!" >&2
     exit 1
 fi
-source "$script_dir/setup_env"
+source "$script_dir/setup_env" || exit 1
 
 build_init
 
@@ -47,13 +47,17 @@ twrp_build() {
     decho "Building TWRP: $target_device - $build_type ($kname)"
 
     cleanup_path
-    source build/envsetup.sh
+    source build/envsetup.sh || { restore_path; return 1; }
     export ONEPLUS_DYNAMIC=true
     export ALLOW_MISSING_DEPENDENCIES=true
-    lunch twrp_$target_device-$build_type
-    m installclean
-    lunch twrp_$target_device-$build_type
-    mka recoveryimage -j$(nproc --all)
+    lunch twrp_$target_device-$build_type || { restore_path; return 1; }
+    m installclean || { restore_path; return 1; }
+    lunch twrp_$target_device-$build_type || { restore_path; return 1; }
+    mka recoveryimage -j$(nproc --all) || {
+        decho "TWRP build failed: $target_device"
+        restore_path
+        return 1
+    }
     restore_path
 
     twrp_copy_and_clean $target_device $kname
@@ -88,6 +92,5 @@ param_func() {
 
 param_func "$@"
 
-twrp_build $build_device
-
-exit_timestamp 0
+twrp_build "$build_device"
+exit_timestamp "$?"

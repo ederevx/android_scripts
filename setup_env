@@ -459,22 +459,25 @@ rom_copy_and_clean() {
         type=gapps
     fi
 
-    if check_file $rom_target*.zip; then
-        rom_copy() {
-            if [[ ! -z $type ]]; then
-                target_dir="$target_dir/$type"
-            fi
-            create_dir "$target_dir"
-            decho "Copying $rom_target*.zip to $target_dir"
-            cp $rom_target*.zip* $target_dir
-        }
+    local rom_files=("$rom_target"*.zip)
+    (( ${#rom_files[@]} )) || return 1
+    check_file "${rom_files[@]}" || return 1
 
-        target_dir="$SHARED_ROMS_DIR"
-        rom_copy
-    fi
+    rom_copy() {
+        if [[ ! -z $type ]]; then
+            target_dir="$target_dir/$type"
+        fi
+        create_dir "$target_dir"
+        [[ -d "$target_dir" ]] || return 1
+        decho "Copying $rom_target*.zip to $target_dir"
+        cp "$rom_target"*.zip* "$target_dir/"
+    }
+
+    target_dir="$SHARED_ROMS_DIR"
+    rom_copy || return 1
 
     # Cleanup afterwards to prevent overlapping builds
-    rm -f $rom_target*.zip*
+    rm -f "$rom_target"*.zip*
 }
 
 twrp_copy_and_clean() {
@@ -486,14 +489,14 @@ twrp_copy_and_clean() {
 
     local target_dir="$SHARED_ROOT_DIR/twrp"
 
-    if check_file $rom_target; then
-        create_dir "$target_dir"
-        decho "Copying $rom_target to $target_dir/$kname.img"
-        cp $rom_target "$target_dir/$kname.img"
-    fi
+    check_file "$rom_target" || return 1
+    create_dir "$target_dir"
+    [[ -d "$target_dir" ]] || return 1
+    decho "Copying $rom_target to $target_dir/$kname.img"
+    cp "$rom_target" "$target_dir/$kname.img" || return 1
 
     # Cleanup afterwards to prevent overlapping builds
-    rm -f $rom_target
+    rm -f "$rom_target"
 }
 
 timestamp() {

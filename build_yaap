@@ -3,12 +3,12 @@
 # SPDX-FileCopyrightText: 2024 Edrick Sinsuan
 # SPDX-License-Identifier: Apache-2.0
 
-script_dir=$(dirname $0)
-if ! check_file "$script_dir/setup_env"; then
-    decho "setup_env must be present in $script_dir!"
-    exit_timestamp 1
+script_dir=$(dirname "$0")
+if [[ ! -f "$script_dir/setup_env" ]]; then
+    echo "setup_env must be present in $script_dir!" >&2
+    exit 1
 fi
-source $script_dir/setup_env
+source "$script_dir/setup_env" || exit 1
 
 build_init
 
@@ -44,12 +44,16 @@ yaap_build() {
     decho "Building YAAP: $target_device - $build_type"
 
     cleanup_path
-    source build/envsetup.sh
+    source build/envsetup.sh || { restore_path; return 1; }
     export TARGET_BUILD_GAPPS
-    lunch yaap_$target_device-$build_type
-    m installclean
-    lunch yaap_$target_device-$build_type
-    m yaap -j$(nproc --all)
+    lunch yaap_$target_device-$build_type || { restore_path; return 1; }
+    m installclean || { restore_path; return 1; }
+    lunch yaap_$target_device-$build_type || { restore_path; return 1; }
+    m yaap -j$(nproc --all) || {
+        decho "YAAP build failed: $target_device"
+        restore_path
+        return 1
+    }
     restore_path
 
     define_gapps
@@ -107,12 +111,11 @@ param_func() {
 param_func "$@"
 
 if [[ $build_all == "y" ]]; then
-    for device in ${devices_list[@]}; do
-        yaap_build_both $device
+    for device in "${devices_list[@]}"; do
+        yaap_build_both "$device" || exit_timestamp "$?"
     done
     exit_timestamp 0
 fi
 
-yaap_build $build_device
-
-exit_timestamp 0
+yaap_build "$build_device"
+exit_timestamp "$?"

@@ -3,12 +3,12 @@
 # SPDX-FileCopyrightText: 2024 Edrick Sinsuan
 # SPDX-License-Identifier: Apache-2.0
 
-script_dir=$(dirname $0)
-if ! check_file "$script_dir/setup_env"; then
-    decho "setup_env must be present in $script_dir!"
-    exit_timestamp 1
+script_dir=$(dirname "$0")
+if [[ ! -f "$script_dir/setup_env" ]]; then
+    echo "setup_env must be present in $script_dir!" >&2
+    exit 1
 fi
-source $script_dir/setup_env
+source "$script_dir/setup_env" || exit 1
 
 build_init
 
@@ -36,12 +36,16 @@ alpha_build() {
     decho "Building AlphaDroid: $target_device - $build_type TARGET_BUILD_PACKAGE=$TARGET_BUILD_PACKAGE"
 
     cleanup_path
-    source build/envsetup.sh
+    source build/envsetup.sh || { restore_path; return 1; }
     export TARGET_BUILD_PACKAGE
-    lunch alpha_$target_device-$build_type
-    m installclean
-    lunch alpha_$target_device-$build_type
-    make bacon -j$(nproc --all)
+    lunch alpha_$target_device-$build_type || { restore_path; return 1; }
+    m installclean || { restore_path; return 1; }
+    lunch alpha_$target_device-$build_type || { restore_path; return 1; }
+    make bacon -j$(nproc --all) || {
+        decho "Alpha build failed: $target_device"
+        restore_path
+        return 1
+    }
     restore_path
 
     rom_copy_and_clean "Alpha" $target_device $build_type
@@ -58,7 +62,7 @@ alpha_build_vanilla() {
 }
 
 alpha_build_both() {
-    alpha_build_gms "$@"
+    alpha_build_gms "$@" || return $?
     alpha_build_vanilla "$@"
 }
 
@@ -101,12 +105,11 @@ param_func() {
 param_func "$@"
 
 if [[ $build_all == "y" ]]; then
-    for device in ${devices_list[@]}; do
-        alpha_build_both $device
+    for device in "${devices_list[@]}"; do
+        alpha_build_both "$device" || exit_timestamp "$?"
     done
     exit_timestamp 0
 fi
 
-alpha_build $build_device
-
-exit_timestamp 0
+alpha_build "$build_device"
+exit_timestamp "$?"
