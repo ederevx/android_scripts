@@ -124,8 +124,7 @@ script_init() {
 
     # Common variables
     devices_list=(
-        "dumpling"
-        "cheeseburger"
+        "oneplus5"
     )
     curr_date=$(date +'%Y%m%d')
 }

@@ -23,7 +23,7 @@ fi
 
 # Default properties
 WITH_GMS=false
-build_device=dumpling
+build_device=oneplus5
 build_type=user
 build_number=bp1a
 

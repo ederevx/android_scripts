@@ -22,7 +22,7 @@ if [[ -z $(echo $ROM_DIR | grep -i $ROM_NAME | grep -vi "${ROM_NAME}/") ]]; then
 fi
 
 # Default properties
-build_device=dumpling
+build_device=oneplus5
 build_type=user
 build_number=bp1a
 export WITH_GMS=true

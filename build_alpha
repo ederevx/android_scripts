@@ -23,7 +23,7 @@ fi
 
 # Default properties
 TARGET_BUILD_PACKAGE=3
-build_device=dumpling
+build_device=oneplus5
 build_type=user
 
 #
