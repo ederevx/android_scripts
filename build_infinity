@@ -24,7 +24,7 @@ fi
 # Default properties
 build_device=oneplus5
 build_type=user
-WITH_GAPPS=true
+export WITH_GAPPS=true
 
 #
 # Build functions
@@ -32,8 +32,17 @@ WITH_GAPPS=true
 
 infinity_build() {
     local target_device=$1
+    local gapps=y
+    local signing_config="$ROM_DIR/vendor/infinity-priv/keys/keys.mk"
+    local signing_source="$ROM_DIR/vendor/lineage-priv/keys/keys.mk"
 
     decho "Building Infinity: $target_device - $build_type"
+
+    if [[ ! -r "$signing_config" ||
+          ! "$signing_config" -ef "$signing_source" ]]; then
+        decho "Missing or incorrect Infinity signing link."
+        return 1
+    fi
 
     cleanup_path
     export WITH_GAPPS
@@ -48,22 +57,7 @@ infinity_build() {
     }
     restore_path
 
-    rom_copy_and_clean "Project_Infinity" $target_device $build_type
-}
-
-infinity_build_gms() {
-    WITH_GAPPS=true
-    infinity_build "$@"
-}
-
-infinity_build_vanilla() {
-    WITH_GAPPS=false
-    infinity_build "$@"
-}
-
-infinity_build_both() {
-    infinity_build_gms "$@"
-#    infinity_build_vanilla "$@"
+    rom_copy_and_clean "Project_Infinity" "$target_device"
 }
 
 param_func() {
@@ -84,11 +78,12 @@ param_func() {
                     shift
                 fi
             ;;
-            -v|--vanilla)
-                WITH_GAPPS=false
-            ;;
             -a|--all)
                 build_all=y
+            ;;
+            *)
+                decho "Unsupported option: $key"
+                return 1
             ;;
         esac
         shift
@@ -99,11 +94,11 @@ param_func() {
 # Build start
 #
 
-param_func "$@"
+param_func "$@" || exit_timestamp "$?"
 
 if [[ $build_all == "y" ]]; then
     for device in "${devices_list[@]}"; do
-        infinity_build_both "$device" || exit_timestamp "$?"
+        infinity_build "$device" || exit_timestamp "$?"
     done
     exit_timestamp 0
 fi
