@@ -24,6 +24,7 @@ fi
 # Default properties
 build_device=oneplus5
 build_type=user
+image_target=
 export WITH_GAPPS=true
 
 #
@@ -43,6 +44,24 @@ infinity_build() {
         decho "Missing or incorrect Infinity signing link."
         return 1
     fi
+
+    if [[ -n $image_target ]]; then
+        decho "Building Infinity $image_target: $target_device - $build_type"
+
+        cleanup_path
+        export WITH_GAPPS
+        source build/envsetup.sh || { restore_path; return 1; }
+        lunch infinity_$target_device-$build_type || { restore_path; return 1; }
+        mka $image_target -j$(nproc --all) || {
+            decho "Infinity $image_target build failed: $target_device"
+            restore_path
+            return 1
+        }
+        restore_path
+        return 0
+    fi
+
+    decho "Building Infinity: $target_device - $build_type"
 
     cleanup_path
     export WITH_GAPPS
@@ -80,6 +99,12 @@ param_func() {
             ;;
             -a|--all)
                 build_all=y
+            ;;
+            -i|--image)
+                if check_valid "$2"; then
+                    image_target="$2"
+                    shift
+                fi
             ;;
             *)
                 decho "Unsupported option: $key"
