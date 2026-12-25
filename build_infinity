@@ -101,10 +101,12 @@ param_func() {
                 build_all=y
             ;;
             -i|--image)
-                if check_valid "$2"; then
-                    image_target="$2"
-                    shift
+                if ! check_valid "${2-}" || [[ ! $2 =~ [^[:space:]] ]]; then
+                    decho "$key requires a build target"
+                    return 1
                 fi
+                image_target="$2"
+                shift
             ;;
             *)
                 decho "Unsupported option: $key"
